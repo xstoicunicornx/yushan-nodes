@@ -103,28 +103,12 @@
         <!-- Keygen Round 2 -->
         <div class="command-section">
           <div class="command-title">Keygen Round 2</div>
-          <div class="form-group">
-            <label>Paste all commitments (space-separated JSON):</label>
-            <textarea
-              id="kg2-data"
-              placeholder='{"party_index": 1, ...} {"party_index": 2, ...}'
-            ></textarea>
-          </div>
-          <button onclick="runKeygenRound2()">Run Keygen Round 2</button>
           <div id="kg2-output" class="output-section hidden"></div>
         </div>
 
         <!-- Keygen Finalize -->
         <div class="command-section">
           <div class="command-title">Keygen Finalize</div>
-          <div class="form-group">
-            <label>Paste all shares sent to you (space-separated JSON):</label>
-            <textarea
-              id="kgf-data"
-              placeholder='{"from": 1, ...} {"from": 2, ...}'
-            ></textarea>
-          </div>
-          <button onclick="runKeygenFinalize()">Finalize Keygen</button>
           <div id="kgf-output" class="output-section hidden"></div>
         </div>
 
@@ -217,6 +201,7 @@
           // Parse the JSON response with output and result fields
           const response = JSON.parse(responseJson);
 
+          console.log('showoutput', response, response.result, elementId)
           // Create formatted display
           let html = '<div class="output-container">';
 
@@ -242,6 +227,7 @@
         } catch (e) {
           // Fallback for non-JSON responses (errors, etc.)
           elem.textContent = responseJson;
+          console.log('showouput error', JSON.parse(responseJson))
         }
 
         elem.classList.remove("hidden");
@@ -267,7 +253,11 @@
       const phaseData = {
         config_announcement: new Map(),
         keygen_round1: new Map(),
+        keygen_round1_ready: new Map(),
         keygen_round2: new Map(),
+        keygen_round2_ready: new Map(),
+        keygen_finalized: new Map(),
+        signing_message_request: new Map(),
         signing_nonce: new Map(),
         signing_share: new Map(),
       };
@@ -304,7 +294,9 @@
         // Clear previous data
         phaseData.config_announcement.clear();
         phaseData.keygen_round1.clear();
+        // phaseData.keygen_round1_ready.clear();
         phaseData.keygen_round2.clear();
+        // phaseData.keygen_round2_ready.clear();
         phaseData.signing_nonce.clear();
         phaseData.signing_share.clear();
 
@@ -328,7 +320,7 @@
                 const data = JSON.parse(event.content);
                 processEvent(data, event);
               } catch (e) {
-                console.error("Failed to parse event:", e);
+                console.error("Failed to parse event:", e, event);
               }
             },
             oneose() {
@@ -362,8 +354,18 @@
         }
 
         if (eventType === 'config_announcement') {
-          console.log('processEvent', data, nostrEvent)
+          console.log('config_announcement', data, nostrEvent)
           keygenRound1(data)
+        }
+
+        if (eventType === 'keygen_round1_ready') {
+          console.log('keygen_round1_ready', data, nostrEvent)
+          keygenRound2(data.result)
+        }
+
+        if (eventType === 'keygen_round2_ready') {
+          console.log('keygen_round2_ready', data, nostrEvent)
+          keygenFinalize(data.result)
         }
         phaseData[eventType].set(partyIndex, {
           ...data,
@@ -389,6 +391,26 @@
         postToNostr(JSON.parse(result).result)
       }
 
+      function keygenRound2(data) {
+        const result = wasm_keygen_round2(data);
+        showOutput("kg2-output", result);
+        postToNostr(JSON.parse(result).result)
+      }
+
+      function keygenFinalize(data) {
+        // document.getElementById("kgf-data").value = data
+        const result = wasm_keygen_finalize(data);
+        console.log('keygenFinalize', result, data)
+        showOutput("kgf-output", result);
+
+        const myIndex = parseInt(document.getElementById("my-index").value)
+        postToNostr(JSON.stringify({
+          type: 'keygen_finalized',
+          party_index: myIndex,
+          result: 'successful'
+        }))
+      }
+      
       function refreshUI() {
         // const nParties = parseInt(document.getElementById("n-parties").value);
         //
@@ -432,7 +454,9 @@
         }
 
         phaseData.keygen_round1.clear();
+        // phaseData.keygen_round1_ready.clear();
         phaseData.keygen_round2.clear();
+        // phaseData.keygen_round2_ready.clear();
         phaseData.signing_nonce.clear();
         phaseData.signing_share.clear();
 
@@ -440,7 +464,7 @@
       };
 
       window.postToNostr = async function (content) {
-        console.log('postToNostr', content)
+        // console.log('postToNostr', content)
         // Create and publish Nostr event
         try {
           const event = finalizeEvent(

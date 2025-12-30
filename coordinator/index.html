@@ -130,24 +130,6 @@
           <div class="phase-count" id="round2-count">0 / 0</div>
         </div>
 
-        <div class="post-box">
-          <div class="post-label">
-            Run:
-            <code>yushan keygen-round2 --data '&lt;all-commitments&gt;'</code>
-          </div>
-          <textarea
-            class="post-textarea"
-            id="round2-input"
-            placeholder='Paste your keygen-round2 JSON output here, e.g.: {"party_index": 1, "shares": [...], "type": "keygen_round2"}'
-          ></textarea>
-          <button
-            class="btn"
-            onclick="postToNostr('round2-input', 'keygen_round2')"
-          >
-            Broadcast
-          </button>
-        </div>
-
         <div class="entries-container" id="round2-entries">
           <div class="empty-state">
             Waiting for parties to post their secret shares...
@@ -169,20 +151,41 @@
       <div class="phase-section">
         <div class="phase-header">
           <div class="phase-title">Finalize Keygen</div>
+          <div class="phase-count" id="finalized-count">0 / 0</div>
         </div>
 
-        <div class="post-box">
-          <div class="post-label">
-            Copy "Group's Keygen Shares" above, then run:
-            <br />
-            <code>yushan keygen-finalize --data '&lt;shares-JSON&gt;'</code>
+        <div class="entries-container" id="finalized-entries">
+          <div class="empty-state">
+            Waiting for parties to send status...
           </div>
-          After this step, you'll have your secret share of the group's public
-          key!
         </div>
       </div>
 
       <h1>Part II: Signing</h1>
+
+      <div class="phase-section">
+        <div class="phase-header">
+          <div class="phase-title">Signing: Message</div>
+        </div>
+
+        <div class="post-box">
+          <div class="post-label">
+            Enter message to be signed
+          </div>
+          <textarea
+            class="post-textarea"
+            id="message-input"
+            placeholder='Message to be signed by nodes...'
+          ></textarea>
+          <button
+            class="btn"
+            onclick="postToNostr('message-input', 'signing_message_request')"
+          >
+            Broadcast
+          </button>
+        </div>
+
+      </div>
 
       <!-- Signing Nonces -->
       <div class="phase-section">
@@ -372,6 +375,7 @@
         keygen_round1_ready: new Array(),
         keygen_round2: new Map(),
         keygen_round2_ready: new Array(),
+        keygen_finalized: new Map(),
         signing_nonce: new Map(),
         signing_share: new Map(),
       };
@@ -407,6 +411,7 @@
         }
 
         // Clear previous data
+        phaseData.keygen_round1.clear();
         phaseData.keygen_round1.clear();
         phaseData.keygen_round2.clear();
         phaseData.signing_nonce.clear();
@@ -452,18 +457,22 @@
       };
 
       function processEvent(data, nostrEvent) {
-        console.log('processEvent', data, nostrEvent)
+        if (typeof data !== "object") data = JSON.parse(data)
         const eventType = data.type;
         const partyIndex = data.party_index;
+        if (eventType.includes('_ready')) return;
+        if (eventType.includes('config')) return;
 
+        console.log('processEvent', data, nostrEvent, eventType, partyIndex)
         if (!phaseData[eventType]) {
           console.warn("Unknown event type:", eventType);
           return;
         }
 
         // Deduplication: Keep earliest event for each party in each phase
+
         const existing = phaseData[eventType].get(partyIndex);
-        if (existing && existing.created_at <= nostrEvent.created_at) {
+        if (existing ) {
           return; // Already have an earlier event
         }
 
@@ -482,6 +491,7 @@
 
         updatePhaseUI("keygen_round1", "round1", nParties);
         updatePhaseUI("keygen_round2", "round2", nParties);
+        updatePhaseUI("keygen_finalized", "finalized", nParties);
         updatePhaseUI("signing_nonce", "nonce", threshold);
         updatePhaseUI("signing_share", "sig", threshold);
       }
@@ -515,6 +525,7 @@
           const sortedEntries = Array.from(data.values()).sort(
             (a, b) => a.party_index - b.party_index
           );
+          console.log('updatephaseui',phaseKey, sortedEntries)
 
           sortedEntries.forEach((entry) => {
             const entryDiv = document.createElement("div");
@@ -537,7 +548,7 @@
 
         // Show/hide and update aggregated output section based on whether we have enough data
         if (data.size >= expectedCount) {
-          copySectionEl.style.display = "block";
+          if (copySectionEl) copySectionEl.style.display = "block";
           const jsonObjects = Array.from(data.values())
             .sort((a, b) => a.party_index - b.party_index)
             .map((entry) => {
@@ -548,12 +559,11 @@
               return JSON.stringify(clean);
             });
 
-          phaseData[phaseKey] = jsonObjects
-          outputEl.textContent = phaseData[phaseKey].join(" ")
+          if (outputEl) outputEl.textContent = jsonObjects.join(" ")
           console.log('updateui', jsonObjects,phaseKey, uiPrefix, expectedCount)
           postReadyToNostr(phaseKey)
         } else {
-          copySectionEl.style.display = "none";
+          if (copySectionEl) copySectionEl.style.display = "none";
         }
       }
 
@@ -593,6 +603,7 @@
         phaseData.keygen_round1_ready.clear();
         phaseData.keygen_round2.clear();
         phaseData.keygen_round2_ready.clear();
+        phaseData.keygen_finalized.clear();
         phaseData.signing_nonce.clear();
         phaseData.signing_share.clear();
 
@@ -631,9 +642,10 @@
 
       window.postReadyToNostr = async function (phaseKey) {
         const content = {type: phaseKey + '_ready'}
-        content.result = phaseData[phaseKey].join(" ")
+        const jsonObjects = Array.from(phaseData[phaseKey].values())
+        content.result = jsonObjects.map(e => JSON.stringify(e)).join(" ")
+        console.log('postReadyto nostr', Array.from(phaseData[phaseKey].values()), content)
 
-        console.log('post ready to nostr', content)
         // Create and publish Nostr event
         try {
           const event = finalizeEvent(
