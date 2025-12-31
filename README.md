@@ -4,44 +4,27 @@ A hands-on threshold signature workshop using schnorr_fun's FROST with SimplePed
 
 **No single party ever knows the full secret key.**
 
-## Quick Start
+## About
 
-```bash
-# Build and install
-cargo install --path .
+This is a fork of [yushan](https://github.com/nickfarrow/yushan) created by [Nick Farrow](https://github.com/nickfarrow) for BTC++ Taipei FROST Workshop. It is highly recommended to first take a look at that demo which is POC of multiple independent parties signing a message using FROST.
 
-# Keygen (all 3 parties run these with varying indicies)
-yushan keygen-round1 --threshold 2 --n-parties 3 --my-index 1
-# Copy output, paste into bulletin board or share via terminal
-# Then copy space-separated JSON objects from all parties:
-yushan keygen-round2 --data '{"party_index":1,...} {"party_index":2,...} {"party_index":3,...}'
-yushan keygen-finalize --data '<space-separated shares JSON>'
+This fork is instead intended to be a POC for a single party employing FROST to distribute key shares over multiple servers for signing. Rather than having multiple independent parties manually participating in the FROST key generation and signing rounds this POC has multiple server nodes automatically communicating with a coordinator to participate in the FROST rounds.
 
-# Signing (2 parties collaborate)
-yushan generate-nonce --session "msg1"
-yushan sign --session "msg1" --message "Hello FROST!" --data '<nonces JSON>'
-yushan combine --data '<shares JSON>'
-```
+The inspriation for this POC was to mitigate the risk inherent to storing hot keys on a single server by distributing the key shares accross multiple servers that can collaboratively sign, while even having some key shares offline in cold storage. [Validating Lightning Server](https://vls.tech/) attempts to mitigate this risk by moving the signing keys to a second validating server in the case of lightning hot wallets, however it doesn't eliminate the risk factor of having a single server storing the signing key.
 
-The CLI accepts space-separated JSON objects, making it easy to aggregate outputs from multiple parties.
+## How To Run
 
-## Workshop Outline
+1. Spin up the number of `yushan-node`s desired (same as the number of key shares)
+2. Configure each `yushan-node` to have the desired `ROOM ID`, `PARTICIPANTS` (number of key shares), `THRESHOLD` (number of key shares required for signing), and assign a unique `INDEX` for each (from 1 to the number of key shares) and hit `SUBSCRIBE`
+3. Spin up a single `yushan-coordinator` and configure it with the same `ROOM ID`, `PARTICIPANTS` (number of key shares), `THRESHOLD` (number of key shares required for signing) and hit `SUBSCRIBE`
+4. Observe as the `yushan-coordinator` and `yushan-node`s automatically particpate in key generation
+5. Turn off the `yushan-node`s that do not need to be available during message signing (only a `THRESHOLD` number of `yushan-node`s should remain online)
+6. On the `yushan-coordinator` enter a message to be signed
+7. Observe as the `yushan-coordinator` and `yushan-node`s automatically participate in the message signing
+8. Manually verify the signed message at the bottom of the `yushan-coordinator` page
 
-1. Shamirs Secret Sharing -- whiteboard (~5 mins)
-2. What does Distributed Key Generation provide in terms of sovereignty? (~5min)
-3. DKG -- Create a 2-of-3 on the whiteboard. Ask three people to give two _nice_ coefficients each. Evaluate keygen shares, constitute into secret shares. (~15min)
-4. Hands-on workshop using this repo!
-5. Q&A (Frostsnap), closing
+A `yushan-node` can be served from within the `node` directory, a `yushan-coordinator` can be served from within the `coordinator` directory. Simple way to serve these is using python http module `python -m http.server <port>`.
 
-## Learning Goals
+## Caveats
 
-Participants will delve into:
-
-1. How polynomial secret sharing works (Shamir SSS)
-2. How FROST distributes key generation without a trusted dealer
-3. How weak schemes can be attacked cryptographically
-4. The application of advanced cryptographic theory
-
-The bulletin board is **optional** - you can also copy-paste space-separated JSON directly between terminals!
-
-⚠️ **This is for education only!** Do not use for production systems.
+This fork uses a local nostr relay being served at `http://localhost:7777` to communicate. This will be required for this POC to work (or change the nostr relays that are used in the index.html files).
