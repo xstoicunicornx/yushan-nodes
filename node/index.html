@@ -254,6 +254,8 @@
         signing_nonce_ready: new Map(),
         signing_share: new Map(),
         signing_share_ready: new Map(),
+        signing_combine: new Map(),
+        signing_combine_ready: new Map(),
       };
 
       // Subscribe to Nostr events for the current room
@@ -368,7 +370,6 @@
         }
 
         if (eventType === 'signing_share_ready') {
-          console.log('signing_share_ready', data, nostrEvent)
           signingCombinedGen(data.result)
         }
 
@@ -436,11 +437,9 @@
       }
 
       function signingCombinedGen(data) {
-        console.log('signingCombineGen', data)
         const party_index = parseInt(document.getElementById("my-index").value)
         const combinedJson = {party_index, "type":"signing_combine"}
         const result = wasm_combine(data)
-        console.log('signingCombineGen', data, result)
         showOutput('combine-output', result)
         combinedJson.result = JSON.parse(result).result
         postToNostr(JSON.stringify(combinedJson))
